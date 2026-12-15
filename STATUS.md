@@ -1,5 +1,43 @@
 # Continuum status
 
+The main AAC board displays Bathroom with a toilet pictogram on tile 4. This display-only change preserves the existing selection and confirmation actions. The render check and all 39 AAC tests passed.
+
+## Final hackathon desktop UI
+
+`python3 run_aac.py --hackathon` opens the fullscreen demo with gaze, keyboard and voice controls, live generic cue scoring, assistance confirmation, the fictional ntfy publisher, a report and activity window, and Gemini commentary using the saved key and fictional fixtures. The user previously verified ntfy phone receipt. The app uses one camera owner. Changing input modes preserves the verified gaze worker and asks for a fresh centre observation. Temporary camera read failures retry capture within the existing worker.
+
+`PYTHONPATH=src .venv-live/bin/python -m unittest discover -s tests` passed 83 tests, including demo startup configuration, Eyes to Buttons to Voice to Eyes using the same worker, camera reopening without reinstantiating the engine, and key isolation. `.venv-aac/bin/python scripts/check_aac_monitor.py` passed both model probes and held-out cue replay. `.venv-gaze/bin/python -I eye-gaze/worker.py --smoke` passed. `git diff --check` passed. An accessible desktop and camera were unavailable in this session. No notifications were sent and Gemini live execution remains unverified here. See [final demo steps](AAC_SETUP.md#final-hackathon-demo).
+
+## Activity logging and caregiver reports
+
+Added local caregiver-confirmed activity entry, camera monitoring coverage intervals, daily and monthly JSON and printable HTML, report snapshots in SQLite, and startup and day-rollover catch-up. The synthetic report database uses 10 events across two days with local alert outcomes. The live journal and ntfy demo outboxes were untouched.
+
+`python3 run_reports.py --demo report`, `python3 run_reports.py --demo report 2026-12` and `python3 run_reports.py --demo catch-up` generated local reports. The monthly fixture had two water requests, one confirmed 150 mL intake, two possible distress cue episodes, one unanswered prompt, and three local alerts. Missing-key Gemini execution returned an error and retained the local report. The Gemini HTTPS response is tested with a mock and live execution awaits a key. The 79-test core suite passed. See [caregiver report commands](README.md#caregiver-activity-and-reports).
+
+## Combined facial cue and AAC verification
+
+The user confirmed ntfy phone delivery. Verified gaze now stays on the same camera stream when opening or resolving the assistance prompt. The selection generation changes and gaze requires a fresh centre observation. The board shows the smoothed cue score and threshold while evidence is available.
+
+`.venv-aac/bin/python scripts/check_aac_monitor.py` passed native Face Landmarker to XGBoost scoring with both models. Replayed cached held-out coefficients through the real generic booster and cue policy, opening the AAC prompt and recording exactly one local alert after Yes with a mocked desktop. The 35-test AAC suite passed, including prompt rearming without pausing camera capture. This session has no camera device or accessible display. Live concurrent gaze, scoring, speech, and alert behavior still needs the [combined desktop test](AAC_SETUP.md#combined-camera-and-aac-test).
+
+## Short ntfy demo topics
+
+`python3 run_aac.py --ntfy-topic` created a Git-ignored topic under `data/testing/` with Linux mode 0600. Repeated calls returned the same value. `python3 run_aac.py --ntfy-status` reported no alerts for this new topic. The older environment override still works. See [phone setup and verification](AAC_SETUP.md#optional-phone-notification).
+
+`PYTHONPATH=src .venv-aac/bin/python -m unittest discover -s tests -p 'test_aac*.py'` passed 34 tests. `PYTHONPATH=src .venv-live/bin/python -m unittest discover -s tests` passed 75 including the AAC subset. No live message was sent. Next verify F12 and the timed F9 responses on the subscribed phone.
+
+## AAC event journal, assistance prompt and optional demo alerts
+
+The [caregiver demo instructions](AAC_SETUP.md#caregiver-alert-demo) cover both platforms. Start with `python3 run_aac.py --demo --response-seconds 10` and F9. Routine AAC use stays offline. Only `--demo-ntfy` launches a separate HTTPS publisher for fixed fictional messages. No live messages were sent during development.
+
+- `src/continuum/alerts.py` records activity and cue events, one durable prompt with a configurable 30-second deadline and one extension, and an episode-keyed outbox. Help and focused F12 bypass the prompt. Yes, Unsure and timeout request a check-in. No records a decline. The board preserves the previous phrase and rejects stale input after transitions.
+- `src/continuum/notify.py` and the isolated publisher record attempts, retry confirmed transient failures and preserve ambiguous results as unknown. Local fallback requests the system bell and displays status. Submission is not proof of delivery. An unresolved deadline is processed on reopening the same database. There is no always-on service.
+- Optional `--monitor generic` or `--monitor personalised` uses the existing validation-selected threshold and 1.5-second persistence. The gaze worker shares schema-bound coefficients with the isolated .venv-live scorer. Buttons and Voice use monitor-only capture, waiting for release before Eyes. Calibration, loss of focus and camera changes can interrupt monitoring. The standalone webcam app must stay closed.
+- `PYTHONPATH=src .venv-live/bin/python -m unittest discover -s tests` passed 73 tests. `PYTHONPATH=src .venv-aac/bin/python -m unittest discover -s tests -p 'test_aac*.py'` separately passed the 32-test AAC subset including 13 new tests. These cover prompt rendering and inputs with mocked Tk, durable timeout, retry, mode changes, camera handoff, stale input, and a real publisher process with mocked HTTPS and sockets blocked.
+- `.venv-aac/bin/python -m unittest discover -s audio-speech` passed 4, `.venv-gaze/bin/python -m unittest discover -s audio-db` passed 14, and `PYTHONPATH=src .venv-gaze/bin/python -m unittest discover -s eye-gaze/tests` passed 15. Total 106 distinct tests.
+- `.venv-aac/bin/python scripts/check_aac_monitor.py` ran the local portrait through the shared detector and verified 51 coefficients with both trained models. `.venv-gaze/bin/python -I eye-gaze/worker.py --smoke` passed native calibration, blank, multiple-face and BGR checks. `python3 run_aac.py --help` and `git diff --check` passed.
+- No webcam or accessible display here. The sandbox blocked the temporary desktop session's D-Bus socket. Windows, live camera and microphone transitions, alarm audibility, real network loss and phone receipt remain unverified. Next run the focused local rehearsal, then a fictional ntfy demonstration with a subscribed phone on mobile data.
+
 ## Gaze calibration verification
 
 Calibration prefers the settled final second when coverage permits. A stable centre offset can trigger one automatic adjustment followed by fresh verification of every target. The interface describes tracking uncertainty and retains the 60% check.

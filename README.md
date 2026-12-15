@@ -2,6 +2,43 @@
 
 Start with [AAC setup and controls for Fedora and Windows](AAC_SETUP.md). The [Windows launcher](scripts/start_aac.cmd) is also available. See the [four-choice AAC implementation plan](AAC_IMPLEMENTATION_PLAN.md) for the current EyeGestures work and [project status](STATUS.md) for completed tests and outstanding checks. The sections below cover the facial cue pipeline.
 
+Try the [caregiver alert demo](AAC_SETUP.md#caregiver-alert-demo) with `python run_aac.py --demo` and F9. This stays local.
+
+Open the [final hackathon demo UI](AAC_SETUP.md#final-hackathon-demo) with `python3 run_aac.py --hackathon`.
+
+## Caregiver activity and reports
+
+The AAC board records requests, possible distress cues, responses and alert outcomes in `data/continuum.db`. With cue monitoring enabled, it also records short intervals of usable monitoring and insufficient evidence. Closing the app between intervals can leave a partial interval unrecorded. Overnight and application-off periods remain unrecorded. The app generates missing daily reports for completed days at startup and after local midnight while running.
+
+Run these from the project root. On Windows use `python` in place of `python3`.
+
+```bash
+python3 run_reports.py --demo report
+python3 run_reports.py --demo report 2026-12
+python3 run_reports.py --demo catch-up
+```
+
+The first demo run creates 10 fictional events across today and yesterday in `data/testing/report-demo.db`. Reruns reuse that dataset. Choose a date or month matching the seeded dates. Reports are saved as JSON and printable HTML under `data/testing/reports/`. Open HTML in a browser and choose **Print → Save as PDF**. Monthly reports show recorded dates and cue/help counts. Reports use the computer's local calendar.
+
+For supervised local recordkeeping, these commands write to the live journal and generate reports under `data/reports/`. Only record an activity after a caregiver confirms it. Options include `WATER_CONSUMED`, `MEAL_RECORDED`, `MEDICATION_RECORDED` and `REPOSITION_COMPLETED`.
+
+```bash
+python3 run_reports.py log WATER_CONSUMED --ml 150
+python3 run_reports.py report
+python3 run_reports.py report 2026-12
+python3 run_reports.py catch-up
+```
+
+### Gemini commentary for the fictional demo
+
+Set `GEMINI_API_KEY` privately in your shell environment, then run:
+
+```bash
+python3 run_reports.py --demo report --gemini
+```
+
+Only an independently recreated fictional summary is sent. The Gemini response appears in a separate commentary section. The counts, SQLite journal, assistance prompts and delivery decisions remain local and deterministic. If the API is unavailable or the key is missing, the command still saves the local report and returns an error. The default model is `gemini-3.5-flash-lite`. Set `CONTINUUM_GEMINI_MODEL` to select another compatible model. Keep API keys out of Git and chat. See the [Gemini model list](https://ai.google.dev/gemini-api/docs/models).
+
 ## M0 SynPAIN acquisition
 
 From the project root, use Python 3.12 and run the pinned acquisition commands.

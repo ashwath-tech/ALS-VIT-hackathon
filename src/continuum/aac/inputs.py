@@ -1,5 +1,6 @@
 """Local input workers. Only the UI thread consumes results."""
 
+import json
 import subprocess
 import sys
 import uuid
@@ -46,7 +47,7 @@ class Continuity:
 
 
 class Source:
-    def __init__(self, token, size, camera, mic=None):
+    def __init__(self, token, size, camera, mic=None, monitor=None):
         self.token, self.size = token, size
         self.session = uuid.uuid4().hex
         self.lock = Lock()
@@ -57,7 +58,8 @@ class Source:
         self.next_mic = None
         self.feedback = ""
         self.pausing = self.paused = self.verified = False
-        self.eyes = token[0] == "Eyes"
+        self.eyes = token[0] in ("Eyes", "Monitor")
+        self.monitor = monitor
         args = (
             [
                 GAZE,
@@ -70,6 +72,8 @@ class Source:
             if self.eyes
             else [sys.executable, "-I", VOICE, "--aac"]
         )
+        if self.eyes and monitor:
+            args.append("--monitor-only" if token[0] == "Monitor" else "--share")
         if not self.eyes and mic is not None:
             args.extend(["--mic", str(mic)])
         self.process = subprocess.Popen(
@@ -104,7 +108,9 @@ class Source:
             with p.stdout as stream:
                 if self.eyes:
                     continuity = Continuity(self.size)
-                    while line := stream.readline(LIMIT + 1):
+                    while line := stream.readline(
+                        (4096 if self.monitor else LIMIT) + 1
+                    ):
                         if line.rstrip(b"\r\n") == b"PAUSED":
                             with self.lock:
                                 if not self.pausing:
@@ -116,6 +122,14 @@ class Source:
                                 self.paused = True
                                 continuity = Continuity(self.size)
                             continue
+                        if self.monitor:
+                            if len(line) > 4096 or not line.endswith(b"\n"):
+                                raise ValueError("Invalid shared packet")
+                            packet = json.loads(line)
+                            if not isinstance(packet, dict):
+                                raise ValueError("Invalid shared packet")
+                            vector = packet.pop("features")
+                            line = (json.dumps(packet) + "\n").encode()
                         sample = decode(line, self.session, self.size)
                         with self.lock:
                             if self.paused:
@@ -126,6 +140,8 @@ class Source:
                                 if sample[2] == "calibrating":
                                     self.verified = False
                                 continue
+                            if self.monitor:
+                                self.monitor.feed(sample[1], vector)
                             if self.latest and self.latest[2] == "calibrating":
                                 self.reset = True
                             self.first = continuity.observe(sample, perf_counter())
@@ -203,7 +219,7 @@ class Keys:
         **{48 + i: i for i in range(1, 5)},
         **{96 + i: i for i in range(1, 5)},
     }
-    watched = set(digits) | {112, 113, 114, 116, 117, 119, 123, 27, 32}
+    watched = set(digits) | {112, 113, 114, 116, 117, 119, 120, 123, 27, 32}
 
     def __init__(self):
         self.held = set()
@@ -227,3 +243,37 @@ class Keys:
             _, token, digit = self.pending
             self.pending = None
             return token, digit
+
+
+class DemoPublisher:
+    """Keep the topic out of arguments, event payloads and sensor subprocesses."""
+
+    def __init__(self, path, topic, notices):
+        self.process = subprocess.Popen(
+            [sys.executable, "-I", ROOT / "src/continuum/aac/publisher.py", path],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        self.process.stdin.write(topic + "\n")
+        self.process.stdin.flush()
+        self.stopping = False
+        self.notices = notices
+        Thread(target=self.read, daemon=True).start()
+
+    def read(self):
+        with self.process.stdout as stream:
+            for line in stream:
+                self.notices.put(line.strip())
+        if not self.stopping:
+            self.notices.put("failed")
+
+    def close(self):
+        self.stopping = True
+        self.process.stdin.close()
+        try:
+            self.process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait(timeout=2)

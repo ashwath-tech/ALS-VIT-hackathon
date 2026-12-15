@@ -5,7 +5,7 @@ Double-click [start_aac.cmd](scripts/start_aac.cmd) or run `.\scripts\start_aac.
 | Key | Action |
 | --- | --- |
 | 1 through 4 | Help, Water, Reposition, Yes. The number pad needs Num Lock on. Navigation keys are ignored. |
-| F12 | Speak and display Help immediately when the window has focus, including during setup and calibration. No alert is sent outside the computer. |
+| F12 | Speak and display Help immediately when the window has focus, including during setup and calibration. Local by default. See the [optional ntfy demo](AAC_SETUP.md#caregiver-alert-demo). |
 | F1 | Enter or resume Eyes. Follow the gold dot on first use. Pressing F1 again keeps the calibration. |
 | F5 | Start a fresh gaze calibration for a different person or changed setup. |
 | Space | After a missed check, retry that dot with the current calibration and keep completed checks. |

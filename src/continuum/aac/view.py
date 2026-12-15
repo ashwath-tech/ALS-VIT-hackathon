@@ -58,11 +58,28 @@ def icon(c, name, x, y, scale, color):
         line(-38, 12, 38, 12, 38, 26)
         line(-35, 0, -12, 0, -12, -16, 23, -16, 38, -12, 38, 12)
         c.create_oval(*coords(-32, -18, -21, -7), fill=color, outline="")
-    elif name == "check":
-        line(-31, 0, -9, 23, 33, -24)
+    elif name == "toilet":
+        line(-33, -5, -33, -31, -11, -31, -11, -5)
+        line(-33, -5, 33, -5, 26, 8, 12, 18, -10, 18, -26, 8, -33, -5,
+             smooth=True)
+        line(-9, 18, -13, 31, 19, 31, 12, 18)
 
 
-def draw(c, size, tiles, mode, status, last, selected, gaze, menu, audio):
+def draw(
+    c,
+    size,
+    tiles,
+    mode,
+    status,
+    last,
+    selected,
+    gaze,
+    menu,
+    audio,
+    monitor="Cue monitoring off",
+    notice="",
+    question=None,
+):
     c.delete("all")
     w, h = size
 
@@ -76,23 +93,31 @@ def draw(c, size, tiles, mode, status, last, selected, gaze, menu, audio):
             font=("Segoe UI" if WINDOWS else "DejaVu Sans", -int(px), weight),
         )
 
-    text(22, 20, mode, 19, MINT, "w")
+    text(22, 20, question or mode, 19, GOLD if question else MINT, "w")
     text(22, 45, status, 15, INK, "w", "normal")
     text(
         w - 22,
         20,
         (
-            "F5 Recalibrate    F2 Buttons    F3 Voice    F8 Settings    F12 Help"
-            if gaze
-            else "F1 Eyes     F2 Buttons     F3 Voice     F8 Settings     F12 Help"
+            "F1 Eyes   F2 Buttons   F3 Voice   F12 Help"
+            if question
+            else (
+                "F5 Recalibrate    F2 Buttons    F3 Voice    F8 Settings    F12 Help"
+                if gaze
+                else "F1 Eyes     F2 Buttons     F3 Voice     F8 Settings     F12 Help"
+            )
         ),
         14,
         MUTED,
         "e",
     )
-    text(w - 22, 45, audio + "    /    Cue monitoring off", 13, MUTED, "e", "normal")
+    text(w - 22, 45, audio + "    /    " + monitor, 13, MUTED, "e", "normal")
     for i, (a, b, d, e) in enumerate(boxes(size)):
         tile = tiles[i]
+        label, symbol = tile["label"], tile["icon"]
+        if tile["id"] == 4:
+            # This substitution is visual only. The controller owns the action.
+            label, symbol = "Bathroom", "toilet"
         mid, cy = (a + d) / 2, (b + e) / 2
         accent = COLORS[i]
         active = gaze and gaze.candidate == i + 1 and gaze.progress >= 0.2
@@ -107,17 +132,17 @@ def draw(c, size, tiles, mode, status, last, selected, gaze, menu, audio):
             outline=border,
             width=5 if active or chosen else 2,
         )
-        text(a + 24, b + 24, str(i + 1), 25, accent)
+        text(a + 24, b + 24, str(i + 1), 28, accent)
         if chosen:
             text(d - 18, b + 24, "✓  Selected", 16, MINT, "e")
         scale = min((e - b) / 175, (d - a) / 350, 2)
         if not menu:
-            icon(c, tile["icon"], mid, cy - 25 * scale, scale, accent)
+            icon(c, symbol, mid, cy - 25 * scale, scale, accent)
         text(
             mid,
             cy if menu else cy + 40 * scale,
-            menu[i] if menu else tile["label"],
-            32 * scale,
+            menu[i] if menu else label,
+            36 * scale,
         )
         if active:
             c.create_rectangle(
@@ -128,8 +153,9 @@ def draw(c, size, tiles, mode, status, last, selected, gaze, menu, audio):
                 fill=GOLD,
                 outline="",
             )
-    text(24, h - 34, "MESSAGE", 14, MUTED, "w")
-    text(120, h - 34, last["phrase"] if last else "Choose a tile", 24, INK, "w")
+    text(24, h - 45, mode.split(" · ")[0] if question else "MESSAGE", 14, MUTED, "w")
+    text(120, h - 45, last["phrase"] if last else "Choose a tile", 21, INK, "w")
+    text(24, h - 18, notice, 15, GOLD, "w")
     if gaze:
         if gaze.phase in ("Verifying", "Ready", "Neutral", "Failed"):
             rx, ry = neutral_radii(size)

@@ -1,6 +1,7 @@
 """EyeGestures 4 worker. No camera access in --smoke."""
 
 import hashlib
+from importlib.metadata import version
 import json
 import os
 import sys
@@ -12,6 +13,7 @@ from threading import Thread
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from continuum.aac.protocol import classify
+from continuum.extractor import decode_result
 from continuum.aac.runtime import MODEL, MODEL_SHA256, WINDOWS
 
 
@@ -45,7 +47,12 @@ def tracker():
     if face._resolve_model_asset_path(None) != str(MODEL):
         raise RuntimeError("Local model override ignored")
 
+    mp_version = version("mediapipe")
+
     class CheckedFinder(face.FaceFinder):
+        collect = False
+        vector = None
+
         def __init__(self):
             options = face.vision.FaceLandmarkerOptions(
                 base_options=face.python.BaseOptions(model_asset_path=str(MODEL)),
@@ -58,6 +65,12 @@ def tracker():
 
         def find(self, image):
             result = super().find(image)
+            if self.collect and result:
+                obs = decode_result(
+                    result, image.shape[1], image.shape[0], MODEL_SHA256, mp_version
+                )
+                if obs.values is not None:
+                    self.vector = (obs.schema.fingerprint, obs.values)
             if not visible(result):
                 raise ValueError("tracking unavailable")
             return result
@@ -114,7 +127,7 @@ class PacedCalibration:
         return state, point, target
 
 
-def capture(engine, open_camera, commands, pipe, session, size):
+def capture(engine, open_camera, commands, pipe, session, size, monitor=None):
     """Pause at a frame boundary and acknowledge only after releasing the device."""
     pace = PacedCalibration()
     seq = 0
@@ -125,10 +138,21 @@ def capture(engine, open_camera, commands, pipe, session, size):
             while commands.empty():
                 ok, frame = cap.read()
                 stamp = time.perf_counter()
-                if not ok:
-                    raise RuntimeError("Camera unavailable")
                 seq += 1
-                state, point, target = pace.step(engine, frame, size, stamp)
+                if monitor:
+                    engine.finder.collect = True
+                    engine.finder.vector = None
+                if not ok:
+                    state, point, target = "lost", None, None
+                    warmup = 20
+                elif monitor == "--monitor-only":
+                    try:
+                        engine.finder.find(frame)
+                    except ValueError:
+                        pass  # No usable gaze. Facial scoring uses its own quality checks.
+                    state, point, target = "lost", None, None
+                else:
+                    state, point, target = pace.step(engine, frame, size, stamp)
                 # The native engine averages the last 20 predictions. Flush the
                 # pre-pause history before accepting even a neutral observation.
                 if warmup and state == "tracking":
@@ -143,8 +167,17 @@ def capture(engine, open_camera, commands, pipe, session, size):
                     "point": point,
                     "target": target,
                 }
+                if monitor:
+                    packet["features"] = (
+                        engine.finder.vector if state != "calibrating" else None
+                    )
                 print(json.dumps(packet, allow_nan=False), file=pipe, flush=True)
                 del frame
+                if not ok:
+                    # Preserve the native engine when the device drops or is still reopening.
+                    cap.release()
+                    time.sleep(0.25)
+                    cap = open_camera()
         finally:
             cap.release()
         if commands.get() != b"P":
@@ -162,7 +195,7 @@ def run(pipe):
             return smoke(engine)
         import cv2
 
-        session, w, h, camera = sys.argv[1:]
+        session, w, h, camera, *options = sys.argv[1:]
         size = int(w), int(h)
         commands = SimpleQueue()
 
@@ -183,6 +216,7 @@ def run(pipe):
             pipe,
             session,
             size,
+            options[0] if options else None,
         )
     finally:
         engine.finder.face_landmarker.close()

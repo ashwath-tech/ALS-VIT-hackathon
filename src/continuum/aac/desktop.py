@@ -10,7 +10,7 @@ if WINDOWS:
 SYMBOLS = {
     **{str(n): 48 + n for n in range(1, 5)},
     **{f"KP_{n}": 96 + n for n in range(1, 5)},
-    **{f"F{n}": 111 + n for n in (1, 2, 3, 5, 6, 8, 12)},
+    **{f"F{n}": 111 + n for n in (1, 2, 3, 5, 6, 8, 9, 12)},
     "Escape": 27,
     "space": 32,
 }

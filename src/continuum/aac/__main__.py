@@ -1,24 +1,76 @@
 """Offline desktop board. F1 starts gaze preview unless explicitly enabled."""
 
 import argparse
+import os
+import sqlite3
+import subprocess
+from datetime import date
+import sys
+import time
+from hashlib import sha256
 import tkinter as tk
 from queue import SimpleQueue
 from threading import Thread
 from time import perf_counter as monotonic
 
+from ..alerts import Journal, ALERTS
+from ..notify import NtfyNotifier, LocalNotifier, demo_topic
+from .monitor import Monitor
+from .runtime import ROOT
 from . import desktop
 from .board import MODES, Controller
 from .gaze import Gaze
-from .inputs import Keys, Source
+from .inputs import Keys, Source, DemoPublisher
 from .view import BG, draw
 from .voice import play_wav, render
 
 MENU = (*MODES, "Back")
 
 
+QUESTION = "Do you need help?"
+PROMPT = ("Yes", "No", "Unsure", "More time")
+NOTICES = {
+    "local": "Local alert only · No remote delivery",
+    "submitted": "Demo submitted · Receipt unconfirmed",
+    "failed": "Alert failed · Check in locally",
+    "retry": "Offline · Retrying demo alert",
+    "unknown": "Delivery unknown · Check in locally",
+    "previous": "Previous alert unresolved",
+}
+
+
 class Board:
-    def __init__(self, root, camera=0, enable_gaze=False):
+    def __init__(
+        self,
+        root,
+        camera=0,
+        enable_gaze=False,
+        *,
+        journal=None,
+        provider=None,
+        monitor=None,
+    ):
         self.root, self.camera, self.enable_gaze = root, camera, enable_gaze
+        self.journal = journal or Journal(":memory:")
+        self.monitor = monitor
+        self.coverage = None
+        self.face_source = None
+        self.camera_retry = 0
+        self.notices = SimpleQueue()
+        self.delivery = None
+        self.alert = ""
+        self.warning = ""
+        self.saved_menu = None
+        self.storage_failed = False
+        if self.journal.remote:
+            if provider is None:
+                raise ValueError("Missing demo provider")
+            try:
+                self.delivery = DemoPublisher(
+                    self.journal.path, provider.topic, self.notices
+                )
+            except OSError:
+                self.notices.put("failed")
         self.mic = None
         self.parked = None
         self.c = Controller()
@@ -44,11 +96,13 @@ class Board:
         root.bind("<FocusOut>", self.focus)
         root.protocol("WM_DELETE_WINDOW", self.close)
         Thread(target=self.prepare, daemon=True).start()
+        if self.journal.prompt and self.journal.remaining():
+            self.pending.put(QUESTION)
         root.after(10, self.tick)
 
     def prepare(self):
         try:
-            self.events.put(render(t["phrase"] for t in self.c.tiles))
+            self.events.put(render([t["phrase"] for t in self.c.tiles] + [QUESTION]))
         except (ImportError, OSError, RuntimeError, AttributeError, ValueError):
             self.events.put({})
 
@@ -112,6 +166,8 @@ class Board:
             verified = self.gaze is not None and self.gaze.phase in ("Ready", "Neutral")
             self.source.pause(verified)
             self.stop_by = monotonic() + 2
+        if self.monitor:
+            self.monitor.reset()
         self.c.switch(mode)
         self.keys.pending = None
         self.gaze = None
@@ -155,7 +211,9 @@ class Board:
             self.switch("Voice")
         elif key == 32 and self.gaze:
             self.gaze.retry_check(monotonic())
-        elif key == 119:
+        elif key == 120 and self.journal.demo:
+            self.request_help_prompt(simulated=True)
+        elif key == 119 and not self.journal.prompt:
             self.switch(self.c.mode, None if self.menu else MENU)
         elif key == 123:
             self.commit(self.c.token, 1, emergency=True)
@@ -165,18 +223,164 @@ class Board:
             else:
                 self.close()
 
+    def change_prompt_page(self, menu=None):
+        """Rearm a verified gaze session on the new page without moving the camera."""
+        if (self.c.mode == "Eyes" and self.source and self.source.token == self.c.token
+                and not self.source.done and self.gaze
+                and self.gaze.phase in ("Ready", "Neutral")):
+            self.c.switch("Eyes")
+            with self.source.lock:
+                self.source.token = self.c.token
+                self.source.latest = None
+                self.source.reset = False
+            self.keys.pending = None
+            self.menu = menu
+            self.gaze.phase = "Neutral"
+            self.gaze.cancel()
+            self.gaze.target = None
+            self.status = "Look at the centre to continue"
+        else:
+            self.switch(self.c.mode, menu)
+
+    def storage_error(self):
+        self.storage_failed = True
+        if self.journal.prompt:
+            self.journal.prompt = None
+            self.switch(self.c.mode, self.saved_menu)
+        self.alert = "Storage failed · Check in locally"
+        self.root.bell()
+
+    def request_help_prompt(self, **detail):
+        if self.storage_failed or self.journal.prompt:
+            return
+        try:
+            self.journal.cue(self.c.mode, **detail)
+        except sqlite3.Error:
+            self.storage_error()
+            return
+        self.saved_menu = self.menu
+        self.selected = None
+        self.pending = SimpleQueue()
+        self.pending.put(QUESTION)
+        self.change_prompt_page()
+
+    def outcome(self, kind):
+        if kind in ALERTS:
+            if self.delivery and self.delivery.process.poll() is None:
+                self.warning = ""
+                self.alert = "Demo alert queued"
+            else:
+                self.notices.put(LocalNotifier().send(kind))
+        elif kind == "PROMPT_DECLINED":
+            self.alert = "Check-in declined"
+        elif kind == "MORE_TIME":
+            self.alert = "Extra time granted"
+        elif kind is None:
+            self.alert = "Extra time already used"
+
     def commit(self, token, digit, emergency=False):
+        previous = self.c.last
         tile = self.c.try_select(
             token, self.c.sequence + 1, digit, True, emergency=emergency
         )
-        if tile:
-            self.selected = digit
-            self.highlight_until = monotonic() + 1.2
-            if emergency:
-                self.pending = SimpleQueue()
-            self.pending.put(tile["phrase"])
-            if self.c.mode == "Voice" or emergency:
-                self.switch(self.c.mode)
+        if not tile:
+            return
+        prompt = self.journal.prompt
+        if not self.storage_failed:
+            try:
+                self.outcome(
+                    self.journal.select(digit, self.c.mode, emergency=emergency)
+                )
+            except sqlite3.Error:
+                self.storage_error()
+        if prompt and not emergency:
+            self.c.last = previous
+            self.selected = None
+            self.pending = SimpleQueue()
+            self.change_prompt_page(None if self.journal.prompt else self.saved_menu)
+            return
+        self.selected = digit
+        self.highlight_until = monotonic() + 1.2
+        if digit == 1:
+            self.pending = SimpleQueue()
+        self.pending.put(tile["phrase"])
+        if emergency and self.c.mode == "Eyes":
+            self.change_prompt_page()
+        elif self.c.mode == "Voice" or emergency:
+            self.switch(self.c.mode)
+
+    def poll_alerts(self, now):
+        try:
+            if self.monitor and not self.storage_failed:
+                result = self.monitor.poll(now)
+                if result:
+                    kind, detail = result
+                    if kind == "POSSIBLE_DISTRESS":
+                        self.request_help_prompt(**detail)
+                    else:
+                        self.journal.record(kind, self.c.mode, **detail)
+            if not self.storage_failed and self.journal.prompt:
+                kind = self.journal.expire(self.c.mode)
+                if kind:
+                    self.outcome(kind)
+                    self.pending = SimpleQueue()
+                    self.change_prompt_page(self.saved_menu)
+        except sqlite3.Error:
+            self.storage_error()
+        while not self.notices.empty():
+            result = self.notices.get()
+            self.alert = NOTICES.get(result, NOTICES["failed"])
+            if result in ("previous", "unknown", "failed"):
+                self.warning = self.alert
+            if result != "submitted":
+                self.root.bell()
+
+    def log_coverage(self, now, *, closing=False):
+        if not self.monitor or self.storage_failed:
+            return
+        wall = time.time()
+        usable = self.focused and self.monitor.status in ("no observed cue", "possible distress cue")
+        if self.coverage:
+            started, previous, last_wall, tracked = self.coverage
+            gap = now - previous
+            continuous = 0 <= gap <= 1 and abs((wall - last_wall) - gap) < 0.5
+            if not continuous or tracked != usable or closing or gap + last_wall - started >= 30:
+                end = wall if continuous and tracked == usable else last_wall
+                try:
+                    self.journal.coverage(started, end, tracked)
+                except sqlite3.Error:
+                    self.storage_error()
+                    return
+            else:
+                self.coverage = (started, now, wall, tracked)
+                return
+        self.coverage = None if closing else (wall, now, wall, usable)
+
+    def camera_available(self, now):
+        """Buttons/voice use a monitor-only capture. Wait for release before Eyes."""
+        if not self.monitor:
+            return True
+        need_face = (
+            self.focused
+            and self.c.mode != "Eyes"
+            and not self.monitor.failed
+            and not (self.source and self.source.eyes)
+        )
+        if self.face_source:
+            if self.face_source.done:
+                self.face_source = None
+                self.camera_retry = now + 3
+            elif not need_face:
+                self.face_source.kill()
+                return False
+        if need_face and not self.face_source and now >= self.camera_retry:
+            try:
+                self.face_source = Source(
+                    ("Monitor", 0, 0), self.size, self.camera, monitor=self.monitor
+                )
+            except OSError:
+                self.camera_retry = now + 3
+        return True
 
     def update_gaze(self, now):
         sample, reset, first = self.source.take()
@@ -244,6 +448,8 @@ class Board:
                     self.source.kill()
                 return
             self.source = None
+        if not self.camera_available(now):
+            return
         if not self.focused:
             self.status = "Paused · Return to this window"
         elif self.menu:
@@ -267,7 +473,13 @@ class Board:
                     saved.kill()
             if not self.source:
                 try:
-                    self.source = Source(self.c.token, self.size, self.camera, self.mic)
+                    self.source = Source(
+                        self.c.token,
+                        self.size,
+                        self.camera,
+                        self.mic,
+                        monitor=self.monitor if self.c.mode == "Eyes" else None,
+                    )
                 except OSError:
                     self.fail()
                     return
@@ -312,6 +524,8 @@ class Board:
                 self.switch("Eyes", self.menu, reset=True)
             else:
                 self.discard_eyes()
+        self.poll_alerts(now)
+        self.log_coverage(now)
         self.sound(now)
         self.update_input(now)
         pending = self.keys.poll(now)
@@ -324,7 +538,35 @@ class Board:
         if now > self.highlight_until:
             self.selected = None
         g = self.gaze
+        remaining = self.journal.remaining()
+        monitor_status = "Cue monitoring off"
+        if self.monitor:
+            monitor_status = self.monitor.status
+            if self.monitor.status in ("no observed cue", "possible distress cue"):
+                monitor_status += f" · {self.monitor.score:.2f}/{self.monitor.policy.config.threshold:.2f}"
+        choices = self.menu
+        question = None
+        if self.journal.prompt:
+            choices = (
+                PROMPT
+                if not self.journal.prompt.extended
+                else (*PROMPT[:3], "Time added")
+            )
+            question = f"{QUESTION}   Alert in {remaining}s"
+        notice = self.warning or self.alert
+        if self.storage_failed:
+            notice = "Storage failed · Local help only"
+        if self.journal.demo:
+            notice = (
+                ("DEMO ntfy" if self.delivery else "DEMO local")
+                + " · F9 cue  "
+                + notice
+            )
         state = (
+            remaining,
+            monitor_status,
+            notice,
+            self.journal.prompt,
             size,
             self.c.token,
             self.status,
@@ -358,12 +600,24 @@ class Board:
                 self.c.last,
                 None if self.menu else self.selected,
                 g,
-                self.menu,
+                choices,
                 self.audio,
+                monitor_status,
+                notice,
+                question,
             )
         self.root.after(12, self.tick)
 
     def close(self):
+        self.log_coverage(monotonic(), closing=True)
+        if self.delivery:
+            self.delivery.close()
+        if self.face_source:
+            self.face_source.kill()
+            self.face_source.process.wait(timeout=2)
+        if self.monitor:
+            self.monitor.close()
+        self.journal.close()
         if self.parked:
             self.parked.kill()
             self.parked.process.wait(timeout=2)
@@ -373,16 +627,152 @@ class Board:
         self.root.destroy()
 
 
+def schedule_daily_reports(root):
+    """Catch up on closed days without blocking input or enabling Gemini."""
+    last_day = None
+    process = None
+
+    def check():
+        nonlocal last_day, process
+        today = date.today()
+        if process is not None and process.poll() is not None:
+            if process.returncode:
+                last_day = None
+            process = None
+        if last_day != today and process is None:
+            try:
+                process = subprocess.Popen(
+                    [sys.executable, ROOT / "run_reports.py", "catch-up", "--missing-only"],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                last_day = today
+            except OSError as exc:
+                print(f"Daily report could not start: {exc}", file=sys.stderr)
+        root.after(60000, check)
+
+    root.after(1000, check)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--camera", type=int, default=0)
     parser.add_argument(
         "--enable-gaze", action="store_true", help="Allow selection after verification"
     )
+    parser.add_argument(
+        "--monitor",
+        choices=("generic", "personalised"),
+        help="Use local XGBoost cue monitoring while focused",
+    )
+    parser.add_argument(
+        "--response-seconds",
+        type=int,
+        default=30,
+        help="Confirmation duration, 1–300 seconds, extendable once",
+    )
+    demo = parser.add_mutually_exclusive_group()
+    demo.add_argument("--hackathon", action="store_true", help="Open the complete fictional demo UI")
+    demo.add_argument("--ntfy-topic", action="store_true",
+                      help="Print the demo topic, creating it locally on first use")
+    demo.add_argument("--ntfy-status", action="store_true",
+                      help="Show the last five demo alert results locally")
+    demo.add_argument(
+        "--demo", action="store_true", help="F9 simulated cue, local alerts only"
+    )
+    demo.add_argument(
+        "--demo-ntfy",
+        action="store_true",
+        help="Fictional demonstration only. Send fixed demo messages to ntfy.sh",
+    )
     args = parser.parse_args()
+    if not 1 <= args.response_seconds <= 300:
+        parser.error("--response-seconds must be 1–300")
+    if args.hackathon:
+        args.demo_ntfy = True
+        args.enable_gaze = True
+        args.monitor = args.monitor or "generic"
+    provider = None
+    topic = None
+    database = ROOT / "data" / "continuum.db"
+    if args.demo:
+        database = ROOT / "data/testing/demo.db"
+    override = os.environ.pop("CONTINUUM_NTFY_TOPIC", "")
+    if args.demo_ntfy or args.ntfy_topic or args.ntfy_status:
+        try:
+            topic = demo_topic(ROOT / "data/testing/ntfy-topic.txt", override,
+                               create=args.ntfy_topic or args.hackathon)
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+        if args.ntfy_topic:
+            print(topic)
+            return
+        database = (
+            ROOT
+            / "data/testing"
+            / ("demo-" + sha256(topic.encode()).hexdigest() + ".db")
+        )
+        if args.ntfy_status:
+            if not database.exists():
+                print("No alerts for this topic yet.")
+                return
+            try:
+                db = sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)
+                try:
+                    rows = db.execute(
+                        "SELECT datetime(updated,'unixepoch'),kind,status,attempts "
+                        "FROM outbox ORDER BY updated DESC LIMIT 5"
+                    ).fetchall()
+                finally:
+                    db.close()
+            except sqlite3.Error as error:
+                parser.error(str(error))
+            print("UTC | Event | Publisher status | Attempts" if rows else "No alerts for this topic yet.")
+            for row in rows:
+                print(" | ".join(map(str, row)))
+            return
+        provider = NtfyNotifier(topic)
     desktop.configure()
     root = tk.Tk()
-    Board(root, args.camera, args.enable_gaze)
+    if args.hackathon:
+        root.attributes("-fullscreen", True)
+    monitor = None
+    error = ""
+    if args.monitor:
+        try:
+            monitor = Monitor(args.monitor)
+        except OSError:
+            error = "Cue monitoring unavailable · Check .venv-live"
+    try:
+        journal = Journal(
+            database,
+            args.response_seconds,
+            demo=args.demo or args.demo_ntfy,
+            remote=args.demo_ntfy,
+        )
+    except (sqlite3.Error, OSError) as exc:
+        print(f"Local journal unavailable: {exc}", file=sys.stderr)
+        error = "Storage unavailable · Local only · No alert delivery"
+        journal = Journal(
+            ":memory:", args.response_seconds, demo=args.demo or args.demo_ntfy
+        )
+    board = Board(
+        root,
+        args.camera,
+        args.enable_gaze,
+        journal=journal,
+        provider=provider,
+        monitor=monitor,
+    )
+    if error:
+        board.warning = error
+        root.bell()
+    if args.hackathon:
+        from .demo import DemoControls
+
+        board.demo_controls = DemoControls(board, topic)
+    if not journal.demo and not error:
+        schedule_daily_reports(root)
     root.mainloop()
 
 

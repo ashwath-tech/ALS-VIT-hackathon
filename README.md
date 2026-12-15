@@ -1,5 +1,7 @@
 # Continuum
 
+See the [four-choice AAC implementation plan](AAC_IMPLEMENTATION_PLAN.md) for the current EyeGestures work and [project status](STATUS.md) for completed tests and outstanding checks. The sections below cover the facial cue pipeline.
+
 ## M0 SynPAIN acquisition
 
 From the project root, use Python 3.12 and run the pinned acquisition commands.

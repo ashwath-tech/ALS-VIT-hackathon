@@ -1,10 +1,11 @@
 # Continuum — Codex working instructions
 
-Read `IMPLEMENTATION_HANDOFF.md` before making changes. It supersedes earlier architecture documents for the hackathon MVP. The immediate objective is a real, locally running SynPAIN → MediaPipe → XGBoost → webcam facial distress-cue prototype, not a complete healthcare platform.
+Read [AAC_IMPLEMENTATION_PLAN.md](AAC_IMPLEMENTATION_PLAN.md) and [STATUS.md](STATUS.md) before making changes. The current objective is an offline four-choice AAC board with EyeGestures v4, physical buttons and spoken digits. See [README.md](README.md) for the existing SynPAIN and facial cue pipeline.
 
 ## Operating rules
-- Inspect the existing repository, OS, Python version, available disk and dependencies first; preserve existing work. Use a project-local virtual environment; prefer Python 3.11 or 3.12 if compatible with installed MediaPipe wheels. Pin tested dependencies after a successful smoke test.
-- Implement M0–M4 in order. Run real commands and tests after each milestone. Do not scaffold unrelated frontend/backend/cloud services yet. Do not claim success without actual outputs.
+- Inspect the repository, OS, Python version, available disk and dependencies first. Preserve the existing Python 3.12 environment and isolate EyeGestures in a project-local Python 3.13 environment. Pin tested dependencies after a successful smoke test.
+- Follow the AAC plan's implementation order. Preserve M0–M4 validation gates when changing the facial cue pipeline. Run real commands and tests after each milestone. Do not scaffold unrelated services or claim success without actual outputs.
+- Keep AAC processing local and free of HTTP requests. Use one camera owner at a time. Cancel dwell on tracking loss, calibration or input changes. Preserve the message and keep physical help available.
 - Use official SynPAIN files and documented labels. Never invent labels, silently substitute synthetic numeric rows, or use the Hugging Face viewer's generic class label as ground truth. Stop training if label or pair integrity is uncertain; report the blocker.
 - Keep one shared, versioned feature extraction and transformation contract for training and inference. Keep paired identities together in splits; report held-out metrics and failures honestly.
 - Keep raw data, personal webcam recordings, model binaries and secrets out of Git by default. No patient footage leaves the device. Never record real patients for the hackathon without appropriate consent and approvals.

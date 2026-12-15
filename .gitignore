@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.pytest_cache/
+data/
+artifacts/
+reports/*.png
+reports/dataset_validation.json
+.env
+.env.*
+.venv-live/

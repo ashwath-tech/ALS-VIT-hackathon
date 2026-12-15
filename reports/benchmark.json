@@ -1,0 +1,38 @@
+{
+  "asset_sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
+  "coefficient_count": 51,
+  "mediapipe_version": "1.4.0",
+  "schema_fingerprint": "8262c67bfb38676fc92f0e5d56de16561b835d70363323bd4f63c06894f15e41",
+  "sources": {
+    "blank": {
+      "extract_median_ms": 3.16,
+      "extract_p95_ms": 3.829,
+      "frames": 100,
+      "frames_per_second": 320.54,
+      "height": 480,
+      "process_cpu_percent_one_core": 99.24,
+      "quality_counts": {
+        "no face": 100
+      },
+      "valid_frames": 0,
+      "wall_seconds": 0.311973,
+      "warmup_frames": 10,
+      "width": 640
+    },
+    "image": {
+      "extract_median_ms": 10.782,
+      "extract_p95_ms": 12.443,
+      "frames": 100,
+      "frames_per_second": 91.31,
+      "height": 600,
+      "process_cpu_percent_one_core": 101.49,
+      "quality_counts": {
+        "valid": 100
+      },
+      "valid_frames": 100,
+      "wall_seconds": 1.095207,
+      "warmup_frames": 10,
+      "width": 512
+    }
+  }
+}

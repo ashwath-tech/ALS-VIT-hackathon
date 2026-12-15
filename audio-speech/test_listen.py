@@ -1,10 +1,10 @@
 """Exercise the one-shot microphone loop with simulated audio and recognizer results."""
 
+import sys
+import unittest
 from contextlib import redirect_stdout
 from io import StringIO
-import sys
 from types import SimpleNamespace
-import unittest
 from unittest.mock import MagicMock, patch
 
 import listen
@@ -21,15 +21,27 @@ class ListenerTests(unittest.TestCase):
                 endpoint = engine.Endpointer.return_value
                 endpoint.frame_bytes = 960
                 endpoint.in_speech = False
-                endpoint.process.side_effect = [None, b"noise", b"two words", b"outside", b"digit"]
+                endpoint.process.side_effect = [
+                    None,
+                    b"noise",
+                    b"two words",
+                    b"outside",
+                    b"digit",
+                ]
                 engine.Decoder.return_value.hyp.side_effect = [
-                    None, SimpleNamespace(hypstr="one two"), SimpleNamespace(hypstr="five"),
+                    None,
+                    SimpleNamespace(hypstr="one two"),
+                    SimpleNamespace(hypstr="five"),
                     SimpleNamespace(hypstr=word),
                 ]
                 output = StringIO()
-                with patch.dict(sys.modules, {"sounddevice": audio, "pocketsphinx": engine}):
-                    with redirect_stdout(output):
-                        self.assertEqual(listen.main(), 0)
+                with (
+                    patch.dict(
+                        sys.modules, {"sounddevice": audio, "pocketsphinx": engine}
+                    ),
+                    redirect_stdout(output),
+                ):
+                    self.assertEqual(listen.main(), 0)
                 self.assertEqual(output.getvalue(), digit + "\n")
                 audio.RawInputStream.return_value.__exit__.assert_called_once()
 
@@ -46,3 +58,34 @@ class ListenerTests(unittest.TestCase):
         decoder.end_utt.assert_called_once()
         decoder.hyp.assert_called_once()
         self.assertEqual(decoder.process_raw.call_count, 2)
+
+    def test_board_waits_for_quiet_before_recognition(self):
+        stream, endpoint, decoder = MagicMock(), MagicMock(), MagicMock()
+        stream.read.return_value = (bytes(960), False)
+        endpoint.frame_bytes = 960
+        endpoint.in_speech = False
+        endpoint.process.side_effect = [None] * 12 + [b"old"] + [None] * 17 + [b"fresh"]
+        decoder.hyp.return_value.hypstr = "two"
+        with patch("sys.stderr", new=StringIO()) as errors:
+            self.assertEqual(
+                listen.listen(stream, endpoint, decoder, preview=True), "2"
+            )
+            self.assertEqual(errors.getvalue(), "AAC_READY\nAAC_HEARD\n")
+        decoder.process_raw.assert_called_once_with(b"fresh", False, False)
+
+    def test_backup_runs_only_for_empty_results(self):
+        stream, endpoint, decoder, retry = (
+            MagicMock(),
+            MagicMock(),
+            MagicMock(),
+            MagicMock(),
+        )
+        stream.read.return_value = (bytes(960), False)
+        endpoint.frame_bytes = 960
+        endpoint.in_speech = False
+        endpoint.process.side_effect = [b"sequence", b"short"]
+        decoder.hyp.side_effect = [SimpleNamespace(hypstr="one two"), None]
+        retry.hyp.return_value.hypstr = "three"
+        self.assertEqual(listen.listen(stream, endpoint, decoder, retry=retry), "3")
+        retry.hyp.assert_called_once()
+        self.assertEqual(retry.end_utt.call_count, 2)

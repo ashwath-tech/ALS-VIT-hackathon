@@ -1,0 +1,10 @@
+# MIT-0
+cffi==2.1.1 --hash=sha256:f53e442b08449d42821fa4a4fba000095af9f62742a500f978a9f557ec44339a
+# Review wheel notices
+espeakng-loader==0.2.4 --hash=sha256:41f1e08ac9deda2efd1ea9de0b81dab9f5ae3c4b24284f76533d0a7b1dd7abd7
+# BSD License
+pocketsphinx==5.0.4 --hash=sha256:fd4f9bf9e3643ab00dd7978b64f34876189f4720231636b5185e8e8589c49e16
+# BSD-3-Clause
+pycparser==3.12 --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
+# MIT
+sounddevice==0.5.6 --hash=sha256:7f4162f514f007b0bf25a3ccfed3f1705bc2ec311888a90232729eec4f57a4f4

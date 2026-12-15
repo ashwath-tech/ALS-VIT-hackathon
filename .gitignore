@@ -8,3 +8,6 @@ reports/dataset_validation.json
 .env
 .env.*
 .venv-live/
+
+.venv-gaze/
+.venv-aac/

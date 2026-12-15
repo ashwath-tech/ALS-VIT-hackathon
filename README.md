@@ -1,6 +1,6 @@
 # Continuum
 
-See the [four-choice AAC implementation plan](AAC_IMPLEMENTATION_PLAN.md) for the current EyeGestures work and [project status](STATUS.md) for completed tests and outstanding checks. The sections below cover the facial cue pipeline.
+Start with [AAC setup and controls for Fedora and Windows](AAC_SETUP.md). The [Windows launcher](scripts/start_aac.cmd) is also available. See the [four-choice AAC implementation plan](AAC_IMPLEMENTATION_PLAN.md) for the current EyeGestures work and [project status](STATUS.md) for completed tests and outstanding checks. The sections below cover the facial cue pipeline.
 
 ## M0 SynPAIN acquisition
 

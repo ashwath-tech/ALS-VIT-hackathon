@@ -1,0 +1,9 @@
+{
+  "revision": 1,
+  "tiles": [
+    {"id":1,"row":0,"column":0,"label":"Help","icon":"bell","phrase":"I need help."},
+    {"id":2,"row":0,"column":1,"label":"Water","icon":"cup","phrase":"I would like water."},
+    {"id":3,"row":1,"column":0,"label":"Reposition","icon":"bed","phrase":"Please help me change position."},
+    {"id":4,"row":1,"column":1,"label":"Yes","icon":"check","phrase":"Yes."}
+  ]
+}

@@ -4,27 +4,27 @@
 
 ## 01   EyeGestures is the gaze engine
 
-**First build.** Connect EyeGestures v4 to the existing four-tile Python board on Linux. Prove that a person can calibrate, choose each tile and look away without unintended repeats. Keep the board available for physical buttons and spoken digits if gaze is unavailable. Use local functions and anonymous process pipes throughout. No HTTP, browser or web service.
+**First build.** Connect EyeGestures v4 to the four-tile Python board on Windows and Fedora x86-64. Prove that a person can calibrate, choose each tile and look away without unintended repeats. Keep the board available for physical buttons and spoken digits if gaze is unavailable. Use local functions and anonymous process pipes throughout. No HTTP, browser or web service.
 
 ### One job for each component
 
 - **EyeGestures** estimates screen coordinates and provides calibration targets. Its Python wrapper uses MediaPipe Face Landmarker internally. The legacy mapping and proposed four-region classifier are outside the new selection path.
 - **Continuum** displays four numbered symbol tiles, handles hit testing and dwell, and routes all input methods to the same phrases. Keep the old gaze program intact as an independent baseline. Do not feed its mapping, filter or calibration profile into EyeGestures.
-- **OptiKey** supplies the visual reference. Keep the Windows integration as a second deployment option after the gaze trial. On that route OptiKey renders the same board and takes over dwell. EyeGestures supplies coordinates on either platform.
+- **OptiKey** supplies the visual reference. Consider an optional OptiKey integration after the gaze trial. On that route OptiKey renders the same board and takes over dwell. EyeGestures supplies coordinates in either Windows interface.
 
 ### Why this order
 
 The user reported a shaky pointer and repeated verification failures. An OptiKey port alone cannot establish that the webcam estimates land on the right tile. Run the gaze trial before spending time maintaining a Windows fork. Use tile highlighting in normal use. Reserve the moving cursor for diagnostics.
 
-**Open-source scope.** Linux is the primary route under the fully open-source requirement. Audit the worker, native engine, model assets, audio files and dependencies before release. A Windows deployment requires a platform exception. Paid trackers and cloud speech are excluded.
+**Open-source scope.** Target Windows and Fedora x86-64 with a shared board. Audit the worker, native engine, model assets, audio files and dependencies before release. Paid trackers and cloud speech are excluded.
 
-**Status.** This is a design and test plan. EyeGestures has not run on this laptop in this session. No accuracy improvement, calibration duration or compatibility with the existing webcam is assumed.
+**Status.** See [Windows and Fedora instructions](AAC_SETUP.md) and [test results](STATUS.md) for the current implementation. No accuracy improvement, calibration duration or compatibility with the existing webcam is assumed.
 
 ## 02   Package and API checks
 
 ### Isolate the runtime
 
-[EyeGestures 4.0.0 on PyPI](https://pypi.org/project/eyeGestures/4.0.0/) declares Python 3.13 or newer despite listing some 3.12 wheels. Use a separate CPython 3.13 environment for the tracker and leave the current Python 3.12 application and its dependencies untouched. The release lists x86-64 wheels for Windows and Linux with glibc 2.34 or newer. Verify the target platform first.
+[EyeGestures 4.0.0 on PyPI](https://pypi.org/project/eyeGestures/4.0.0/) declares Python 3.13 or newer despite listing some 3.12 wheels. Use a separate CPython 3.13 environment for the tracker and leave the current Python 3.12 application and its dependencies untouched. Use the matching Windows or Linux x86-64 wheel locks. Verify the target platform first.
 
 Stage the wheel and dependencies for each target, record hashes and licences and install from an audited local directory using pip with --no-index, --find-links and --require-hashes. Pin eyeGestures==4.0.0. Run pip check, instantiate EyeGestures_v4 and call step on a consenting local test frame. A successful import alone does not exercise the Rust extension.
 
@@ -134,7 +134,7 @@ Keep one camera owner. Pause concurrent facial cue capture until a shared extrac
 - **Gaze.** [MediaPipe](https://github.com/google-ai-edge/mediapipe) code is Apache-2.0. Verify the exact Face Landmarker task bundle and its embedded assets separately. The current source URL and hash identify a file, not its reuse terms. Hold back the webcam feature from a strict open-source release if the model cannot be cleared. Continue with physical and verified voice inputs.
 - **Output.** Start with original, openly licensed recordings of the four phrases. For editable text, evaluate [eSpeak NG](https://github.com/espeak-ng/espeak-ng) with locally audited voice data. Exclude proprietary speech voices, paid trackers and trialware.
 
-### Optional Windows integration
+### Optional OptiKey integration
 
 Reuse the same point worker and four-key definitions. [OptiKeyApp.cs](https://github.com/OptiKey/OptiKey/blob/main/src/JuliusSweetland.OptiKey.Core/OptiKeyApp.cs) separates point input from key fixation. Use a local C# adapter in a [GPLv3 OptiKey fork](https://github.com/OptiKey/OptiKey/blob/main/LICENSE.txt) to map positions into screen coordinates. Show the calibration target on the same display. Explicitly suspend and clear fixation on invalid or calibrating states. Use native key dwell only. Route digits and speech directly to the same four actions. Audit bundled tracker binaries. Re-run all acceptance tests before deployment.
 
@@ -144,7 +144,7 @@ Reuse the same point worker and four-key definitions. [OptiKeyApp.cs](https://gi
 
 1. **Worker proof.** Verify 3.13 dependencies, licence inventory, native execution, local model path, colour conversion and network isolation. Add recorded protocol fixtures with synthetic coordinates only.
 2. **Adapter tests.** Replay calibration, target changes, invalid frames, multiple faces, renewed calibration, lost workers, old sessions and delayed samples. Test corner mapping, gutters, release and a gaze change immediately before dwell completes.
-3. **First live trial.** Use EyeGestures on the four-tile Linux board. Test drift, natural head movement and glasses. Compare the same prompts with the existing standalone gaze tool. Report failure to finish calibration alongside successful attempts.
+3. **First live trial.** Use EyeGestures on the four-tile board on both systems. Test drift, natural head movement and glasses. Compare the same prompts with the existing standalone gaze tool. Report failure to finish calibration alongside successful attempts.
 4. **Input parity.** Integrate buttons and speech. Test all six directed mode changes, including mid-utterance, mid-dwell and held keys. Unplug devices and verify recovery. Add optional loudness last. Repeat across all twelve transitions if enabled.
 5. **Later integration.** Consider OptiKey after the trial. A future assistance page has Yes, No, Unsure and Back. Restore the previous message. No caregiver transport is part of this implementation.
 
@@ -156,6 +156,6 @@ Proposed pilot targets are at least 18 correct first selections out of 20 per mo
 
 ### Evidence at report time
 
-Linux controlled tests passed for the existing components. The legacy gaze suite passed 15 tests, speech passed 2 and loudness passed 14. These 31 tests cover isolated behavior, including simulated inputs. They do not measure live recognition accuracy. EyeGestures execution, network isolation, integrated switching and live trials remain unverified.
+Earlier controlled tests passed for the existing components. The legacy gaze suite passed 15 tests, speech passed 2 and loudness passed 14. These 31 tests cover isolated behavior, including simulated inputs. They do not measure live recognition accuracy. See STATUS.md for subsequent Windows and Linux worker and integration checks.
 
 **Final demonstration.** Select Water with EyeGestures, switch to buttons and press 2 while looking at Help, then switch to speech and say “two.” Each trial should speak Water once on the same board.
